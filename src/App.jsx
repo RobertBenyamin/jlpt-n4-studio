@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   BookOpen,
   Keyboard,
@@ -12,11 +12,14 @@ import {
   RotateCcw,
   Sun,
   Moon,
-  Sparkles,
   ArrowRight,
   Eye,
   EyeOff,
+  LogOut,
+  User,
 } from 'lucide-react';
+import { supabase } from './lib/supabase';
+
 
 // ============================================================================
 // 1. HELPER: KONVERSI ROMAJI -> HIRAGANA (Ringan tanpa library eksternal)
@@ -103,7 +106,7 @@ function speakJapanese(text, rate = 1.0, onError) {
     const jaVoice = voices.find((v) => v.lang.startsWith('ja'));
     if (jaVoice) utterance.voice = jaVoice;
     window.speechSynthesis.speak(utterance);
-  } catch (err) {
+  } catch {
     if (onError) onError('Gagal memutar audio pelafalan.');
   }
 }
@@ -135,6 +138,28 @@ function AudioButton({ text, rate = 1.0, compact = false, darkMode = true }) {
 // ============================================================================
 // 3. SEED DATA: ROADMAP, STUDY ITEMS & BANK SOAL JLPT N4
 // ============================================================================
+const CONJUGATION_LABELS = {
+  masu: 'Bentuk Masu (Sopan)',
+  te: 'Bentuk Te (Sambung)',
+  nai: 'Bentuk Nai (Negatif)',
+  ta: 'Bentuk Ta (Lampau)',
+  kanou: 'Bentuk Kanou (Bisa)',
+  ukemi: 'Bentuk Ukemi (Pasif)',
+  shieki: 'Bentuk Shieki (Kausatif)',
+};
+
+const QUIZ_PACKS = [
+  { id: 'p1', title: 'Paket 1', description: 'Simulasi JLPT N4 dasar mencakup membaca kanji, tata bahasa, susun kalimat ★, dan dokkai.' },
+  { id: 'p2', title: 'Paket 2', description: 'Simulasi tambahan fokus pada kosakata kerja & pola kalimat persiapan.' },
+];
+
+const QUIZ_SECTIONS = [
+  { id: 'kanji_reading', label: 'Membaca Kanji', desc: 'Pilih cara baca hiragana yang tepat untuk kanji.' },
+  { id: 'grammar_cloze', label: 'Tata Bahasa', desc: 'Lengkapi kalimat dengan partikel atau pola N4.' },
+  { id: 'sentence_star', label: 'Susun Kalimat (★)', desc: 'Urutkan kata untuk menemukan posisi bintang.' },
+  { id: 'dokkai', label: 'Dokkai (Bacaan)', desc: 'Baca teks pendek lalu jawab pertanyaan.' },
+];
+
 const ROADMAP_MODULES = [
   {
     id: 'm1',
@@ -393,10 +418,10 @@ const JLPT_QUESTIONS = [
     level: 'N4',
     section: 'grammar_cloze',
     label: 'Tata Bahasa',
-    question: '雨が ふっている (　　)、さんぽに いきません。',
+    question: '雨が ふっている (  )、さんぽに いきません。',
     questionFurigana: (
       <>
-        <ruby>雨<rt className="text-[10px] text-indigo-400">あめ</rt></ruby>が ふっている (　　)、さんぽに いきません。
+        <ruby>雨<rt className="text-[10px] text-indigo-400">あめ</rt></ruby>が ふっている (  )、さんぽに いきません。
       </>
     ),
     options: ['ので', 'のに', 'ても', 'なら'],
@@ -420,7 +445,7 @@ const JLPT_QUESTIONS = [
     packId: 'p1',
     level: 'N4',
     section: 'dokkai',
-    label: 'Dokkai (Membaca)',
+    label: 'Dokkai (Bacaan)',
     passage: '昨日 図書館へ 行きました。日本語の 本を 借りて、読みました。とても おもしろかったです。',
     passageFurigana: (
       <>
@@ -438,7 +463,6 @@ const JLPT_QUESTIONS = [
     answer: 'としょかん',
     explanation: 'Kalimat pertama menyatakan dengan jelas: 昨日 図書館へ 行きました (Kemarin saya pergi ke perpustakaan).',
   },
-
   // --- PAKET 2 ---
   {
     id: 'q5',
@@ -458,61 +482,53 @@ const JLPT_QUESTIONS = [
     level: 'N4',
     section: 'grammar_cloze',
     label: 'Tata Bahasa',
-    question: 'しけんの まえに、かんじを おぼえて (　　) ほうが いいです。',
+    question: 'しけんの まえに、かんじを おぼえて (  ) ほうが いいです。',
     options: ['おいた', 'ある', 'いる', 'みた'],
     answer: 'おいた',
     explanation: '〜ておいた (dari 〜ておく) menunjukkan persiapan yang sudah dilakukan sebelumnya.',
   },
 ];
 
-const QUIZ_PACKS = [
-  { id: 'p1', title: 'Paket 1', description: 'Simulasi JLPT N4 dasar (Membaca Kanji, Tata Bahasa, Susun Kalimat ★, Dokkai).' },
-  { id: 'p2', title: 'Paket 2', description: 'Simulasi lanjutan N4 (fokus Kosakata Kerja & Pola Persiapan).' },
-];
-
-const QUIZ_SECTIONS = [
-  { id: 'kanji_reading', label: 'Membaca Kanji', desc: 'Menentukan cara baca hiragana dari kanji dalam kalimat.' },
-  { id: 'grammar_cloze', label: 'Tata Bahasa', desc: 'Melengkapi kalimat rumpang dengan pola bunpou yang tepat.' },
-  { id: 'sentence_star', label: 'Susun Kalimat (★)', desc: 'Mengurutkan potongan kalimat khas ujian JLPT.' },
-  { id: 'dokkai', label: 'Dokkai (Membaca)', desc: 'Memahami isi teks pendek bahasa Jepang.' },
-];
-
-const CONJUGATION_LABELS = {
-  masu: 'Bentuk Masu',
-  te: 'Bentuk Te',
-  nai: 'Bentuk Nai',
-  ta: 'Bentuk Ta',
-  kanou: 'Bentuk Kanou (Potensial)',
-  ukemi: 'Bentuk Ukemi (Pasif)',
-  shieki: 'Bentuk Shieki (Kausatif)',
-};
-
 // ============================================================================
-// 4. MAIN COMPONENT
+// 4. MAIN COMPONENT: APP
 // ============================================================================
 export default function App() {
+  const [activeTab, setActiveTab] = useState('roadmap');
   const [darkMode, setDarkMode] = useState(true);
-  const [activeTab, setActiveTab] = useState('roadmap'); // roadmap | recall | quiz | db
+
+  // Live Data dari Supabase (fallback ke data lokal jika DB kosong / offline)
+  const [modules, setModules] = useState(ROADMAP_MODULES);
+  const [studyItems, setStudyItems] = useState(STUDY_ITEMS);
+  const [questions, setQuestions] = useState(JLPT_QUESTIONS);
+
+  // Roadmap & Module Detail state
   const [selectedModuleId, setSelectedModuleId] = useState(null);
-  const [moduleSubTab, setModuleSubTab] = useState('guide'); // guide | items
-  const [verbGroupFilter, setVerbGroupFilter] = useState('all'); // all | 1 | 2 | 3
+  const [moduleSubTab, setModuleSubTab] = useState('guide');
+  const [verbGroupFilter, setVerbGroupFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [activeDetailItemId, setActiveDetailItemId] = useState(null);
 
-  // Recall / Typing State
+  // Active Recall state
   const [recallIdx, setRecallIdx] = useState(0);
   const [userInput, setUserInput] = useState('');
-  const [recallResult, setRecallResult] = useState(null); // null | correct | wrong
+  const [recallResult, setRecallResult] = useState(null);
   const [autoPlayAudio, setAutoPlayAudio] = useState(true);
 
-  // Quiz State
+  // Quiz state
+  const [quizMode, setQuizMode] = useState(null);
+  const [selectedQuizPackId, setSelectedQuizPackId] = useState(null);
+  const [selectedQuizSection, setSelectedQuizSection] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
   const [showFurigana, setShowFurigana] = useState(false);
-  const [quizMode, setQuizMode] = useState(null); // null | 'tryout' | 'category'
-  const [selectedQuizPackId, setSelectedQuizPackId] = useState(null); // 'p1' | 'p2' | null
-  const [selectedQuizSection, setSelectedQuizSection] = useState(null); // section id | null
 
-  // Progress State (disimpan di localStorage)
+  // Progress State (disimpan di localStorage & disinkronkan ke Supabase)
+  const [user, setUser] = useState(null);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // login | register
+  const [authMsg, setAuthMsg] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
   const [progressMap, setProgressMap] = useState(() => {
     try {
       const saved = localStorage.getItem('jlpt_n4_progress_v1');
@@ -522,6 +538,120 @@ export default function App() {
     }
   });
 
+  // Cek sesi Supabase Auth saat aplikasi dimuat
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  // Muat materi terbaru dari Supabase (roadmap_modules, study_items, jlpt_questions)
+  useEffect(() => {
+    async function loadCurriculum() {
+      const [modRes, itemRes, qRes] = await Promise.all([
+        supabase.from('roadmap_modules').select('*').order('order_index', { ascending: true }),
+        supabase.from('study_items').select('*'),
+        supabase.from('jlpt_questions').select('*'),
+      ]);
+
+      if (!modRes.error && modRes.data?.length > 0) {
+        const phaseTitles = {
+          1: 'Fase 1: Fondasi N5 Inti',
+          2: 'Fase 2: Materi Utama N4',
+          3: 'Fase 3: Penguatan & Simulasi N4',
+        };
+        const mappedMods = modRes.data.map((m) => {
+          const fallbackGuide =
+            m.title.includes('Kata Kerja')
+              ? ROADMAP_MODULES.find((r) => r.id === 'm1')?.guide
+              : m.title.includes('Kanji & Kosakata Dasar')
+              ? ROADMAP_MODULES.find((r) => r.id === 'm2')?.guide
+              : undefined;
+          return {
+            id: m.id,
+            phase: m.phase,
+            phaseTitle: phaseTitles[m.phase] || `Fase ${m.phase}`,
+            title: m.title,
+            description: m.description,
+            guide: fallbackGuide,
+          };
+        });
+        setModules(mappedMods);
+      }
+
+      if (!itemRes.error && itemRes.data?.length > 0) {
+        const mappedItems = itemRes.data.map((it) => {
+          const enc = it.encoding_notes || {};
+          return {
+            id: it.id,
+            moduleId: it.module_id,
+            type: it.item_type,
+            level: it.jlpt_level,
+            category: enc.category,
+            verbGroup: it.verb_group,
+            primary: it.primary_text,
+            reading: it.reading,
+            meaning: it.meaning_id,
+            encoding: enc,
+            conjugations: enc.conjugations,
+          };
+        });
+        setStudyItems(mappedItems);
+      }
+
+      if (!qRes.error && qRes.data?.length > 0) {
+        const labelMap = {
+          kanji_reading: 'Membaca Kanji',
+          grammar_cloze: 'Tata Bahasa',
+          sentence_star: 'Susun Kalimat (★)',
+          dokkai: 'Dokkai (Bacaan)',
+        };
+        const mappedQs = qRes.data.map((q, idx) => ({
+          id: q.id,
+          packId: idx % 2 === 0 ? 'p1' : 'p2',
+          level: q.jlpt_level,
+          section: q.section,
+          label: labelMap[q.section] || q.section,
+          passage: q.passage_text,
+          question: q.question_text,
+          options: Array.isArray(q.options) ? q.options : [],
+          answer: q.correct_answer,
+          explanation: q.explanation_id,
+        }));
+        setQuestions(mappedQs);
+      }
+    }
+    loadCurriculum();
+  }, []);
+
+  // Muat progres dari Supabase saat user login
+  useEffect(() => {
+    if (!user) return;
+    async function loadUserProgress() {
+      const { data, error } = await supabase
+        .from('user_item_progress')
+        .select('*')
+        .eq('user_id', user.id);
+      if (!error && data && data.length > 0) {
+        const mapped = {};
+        data.forEach((row) => {
+          mapped[row.item_id] = {
+            encoded: row.encoding_completed,
+            interval: row.srs_interval_days,
+            reps: row.srs_repetitions,
+            nextReview: new Date(row.next_review_at).getTime(),
+          };
+        });
+        setProgressMap((prev) => ({ ...prev, ...mapped }));
+      }
+    }
+    loadUserProgress();
+  }, [user]);
+
   useEffect(() => {
     try {
       localStorage.setItem('jlpt_n4_progress_v1', JSON.stringify(progressMap));
@@ -530,40 +660,93 @@ export default function App() {
     }
   }, [progressMap]);
 
-  const markEncoded = (itemId) => {
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthMsg('');
+    try {
+      if (authMode === 'register') {
+        const { error } = await supabase.auth.signUp({ email: authEmail, password: authPassword });
+        if (error) throw error;
+        setAuthMsg('Akun berhasil dibuat! Cek email Anda atau langsung masuk.');
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword });
+        if (error) throw error;
+        setAuthMsg('');
+      }
+    } catch (err) {
+      setAuthMsg(err.message || 'Terjadi kesalahan autentikasi.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+  };
+
+  const isUuid = (val) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
+  const markEncoded = async (itemId) => {
+    const nowMs = new Date().getTime();
+    const nextState = {
+      ...(progressMap[itemId] || {}),
+      encoded: true,
+      nextReview: nowMs,
+      interval: progressMap[itemId]?.interval || 1,
+    };
+    setProgressMap((prev) => ({ ...prev, [itemId]: nextState }));
+
+    if (user && isUuid(itemId)) {
+      await supabase.from('user_item_progress').upsert({
+        user_id: user.id,
+        item_id: itemId,
+        encoding_completed: true,
+        srs_interval_days: nextState.interval,
+        next_review_at: new Date(nextState.nextReview).toISOString(),
+        last_reviewed_at: new Date(nowMs).toISOString(),
+      }, { onConflict: 'user_id,item_id' });
+    }
+  };
+
+  const rateSrs = async (itemId, quality) => {
+    // quality: 1 (Lagi) | 2 (Sulit) | 3 (Lumayan) | 4 (Mudah)
+    const nowMs = new Date().getTime();
+    const current = progressMap[itemId] || { interval: 1, reps: 0 };
+    const nextInterval = quality === 1 ? 1 : quality === 2 ? Math.max(1, Math.round(current.interval * 1.2)) : quality === 3 ? Math.max(2, current.interval * 2) : Math.max(4, current.interval * 3);
+    const nextReps = (current.reps || 0) + 1;
+    const nextReview = nowMs + nextInterval * 86400000;
+
     setProgressMap((prev) => ({
       ...prev,
       [itemId]: {
-        ...(prev[itemId] || {}),
+        ...current,
         encoded: true,
-        nextReview: Date.now(),
-        interval: prev[itemId]?.interval || 1,
+        interval: nextInterval,
+        reps: nextReps,
+        nextReview,
       },
     }));
-  };
 
-  const rateSrs = (itemId, quality) => {
-    // quality: 1 (Lagi) | 2 (Sulit) | 3 (Lumayan) | 4 (Mudah)
-    setProgressMap((prev) => {
-      const current = prev[itemId] || { interval: 1, reps: 0 };
-      const nextInterval = quality === 1 ? 1 : quality === 2 ? Math.max(1, Math.round(current.interval * 1.2)) : quality === 3 ? Math.max(2, current.interval * 2) : Math.max(4, current.interval * 3);
-      return {
-        ...prev,
-        [itemId]: {
-          ...current,
-          encoded: true,
-          interval: nextInterval,
-          reps: (current.reps || 0) + 1,
-          nextReview: Date.now() + nextInterval * 86400000,
-        },
-      };
-    });
+    if (user && isUuid(itemId)) {
+      await supabase.from('user_item_progress').upsert({
+        user_id: user.id,
+        item_id: itemId,
+        encoding_completed: true,
+        srs_interval_days: nextInterval,
+        srs_repetitions: nextReps,
+        next_review_at: new Date(nextReview).toISOString(),
+        last_reviewed_at: new Date(nowMs).toISOString(),
+      }, { onConflict: 'user_id,item_id' });
+    }
+
     setRecallResult(null);
     setUserInput('');
-    setRecallIdx((prev) => (prev + 1) % STUDY_ITEMS.length);
+    setRecallIdx((prev) => (prev + 1) % studyItems.length);
   };
 
-  const recallItem = STUDY_ITEMS[recallIdx] || STUDY_ITEMS[0];
+  const recallItem = studyItems[recallIdx] || studyItems[0];
   const convertedInput = useMemo(() => romajiToHiragana(userInput), [userInput]);
 
   const handleCheckRecall = (e) => {
@@ -584,7 +767,7 @@ export default function App() {
   const bgSub = darkMode ? 'bg-slate-800/70 border-slate-700' : 'bg-slate-100 border-slate-200';
   const textMuted = darkMode ? 'text-slate-400' : 'text-slate-500';
 
-  const selectedModule = ROADMAP_MODULES.find((m) => m.id === selectedModuleId);
+  const selectedModule = modules.find((m) => m.id === selectedModuleId);
   const encodedCount = Object.values(progressMap).filter((p) => p?.encoded).length;
 
   return (
@@ -598,7 +781,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-sm font-bold leading-tight">JLPT N4 Studio</h1>
-              <p className={`text-[11px] ${textMuted}`}>Self-Paced • {encodedCount}/{STUDY_ITEMS.length} Encoded</p>
+              <p className={`text-[11px] ${textMuted}`}>Self-Paced • {encodedCount}/{studyItems.length} Encoded</p>
             </div>
           </div>
 
@@ -626,7 +809,7 @@ export default function App() {
             </div>
 
             {[1, 2, 3].map((phase) => {
-              const phaseModules = ROADMAP_MODULES.filter((m) => m.phase === phase);
+              const phaseModules = modules.filter((m) => m.phase === phase);
               return (
                 <section key={phase} className="space-y-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
@@ -634,14 +817,15 @@ export default function App() {
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {phaseModules.map((mod) => {
-                      const modItems = STUDY_ITEMS.filter((i) => i.moduleId === mod.id);
+                      const modItems = studyItems.filter((i) => i.moduleId === mod.id);
                       const modDone = modItems.filter((i) => progressMap[i.id]?.encoded).length;
+                      const isQuizMod = mod.title.includes('Latihan Soal') || mod.id === 'm6';
                       return (
                         <button
                           key={mod.id}
                           type="button"
                           onClick={() => {
-                            if (mod.id === 'm6') {
+                            if (isQuizMod) {
                               setActiveTab('quiz');
                               return;
                             }
@@ -657,7 +841,7 @@ export default function App() {
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-semibold text-sm">{mod.title}</span>
                               <span className={`text-[10px] px-2 py-0.5 rounded-full border ${bgSub}`}>
-                                {mod.id === 'm6' ? `${JLPT_QUESTIONS.length} Soal` : `${modDone}/${modItems.length} Selesai`}
+                                {isQuizMod ? `${questions.length} Soal` : `${modDone}/${modItems.length} Selesai`}
                               </span>
                             </div>
                             <p className={`text-xs ${textMuted}`}>{mod.description}</p>
@@ -675,7 +859,7 @@ export default function App() {
 
         {/* ================= MODULE DETAIL (ENCODING VIEW) ================= */}
         {activeTab === 'roadmap' && selectedModule && (() => {
-          const rawModItems = STUDY_ITEMS.filter((i) => i.moduleId === selectedModuleId);
+          const rawModItems = studyItems.filter((i) => i.moduleId === selectedModuleId);
           const isVerbModule = rawModItems.length > 0 && rawModItems.every((i) => i.type === 'verb');
           const availableCategories = Array.from(
             new Set(rawModItems.map((i) => i.category).filter(Boolean))
@@ -1145,7 +1329,7 @@ export default function App() {
             <div className={`p-6 rounded-2xl border space-y-5 ${bgCard}`}>
               <div className="text-center space-y-2">
                 <span className={`text-[11px] px-2.5 py-0.5 rounded-full border ${bgSub}`}>
-                  {recallItem.level} • {recallItem.type.toUpperCase()} ({recallIdx + 1}/{STUDY_ITEMS.length})
+                  {recallItem.level} • {recallItem.type.toUpperCase()} ({recallIdx + 1}/{studyItems.length})
                 </span>
                 <div className="text-5xl font-bold py-2">{recallItem.primary}</div>
                 <p className={`text-sm ${textMuted}`}>{recallItem.meaning}</p>
@@ -1230,7 +1414,7 @@ export default function App() {
           const activePack = QUIZ_PACKS.find((p) => p.id === selectedQuizPackId);
           const activeSection = QUIZ_SECTIONS.find((s) => s.id === selectedQuizSection);
 
-          const filteredQuestions = JLPT_QUESTIONS.filter((q) => {
+          const filteredQuestions = questions.filter((q) => {
             if (quizMode === 'tryout') {
               if (selectedQuizPackId && q.packId !== selectedQuizPackId) return false;
               if (selectedQuizSection && q.section !== selectedQuizSection) return false;
@@ -1380,7 +1564,7 @@ export default function App() {
               {quizMode === 'tryout' && !selectedQuizPackId && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {QUIZ_PACKS.map((pack) => {
-                    const packQuestions = JLPT_QUESTIONS.filter((q) => q.packId === pack.id);
+                    const packQuestions = questions.filter((q) => q.packId === pack.id);
                     const answeredCount = packQuestions.filter((q) => quizAnswers[q.id]).length;
                     return (
                       <button
@@ -1410,7 +1594,7 @@ export default function App() {
                 (quizMode === 'category' && !selectedQuizSection)) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {QUIZ_SECTIONS.map((sec) => {
-                    const secQuestions = JLPT_QUESTIONS.filter((q) =>
+                    const secQuestions = questions.filter((q) =>
                       quizMode === 'tryout'
                         ? q.packId === selectedQuizPackId && q.section === sec.id
                         : q.section === sec.id
@@ -1517,7 +1701,7 @@ export default function App() {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
-                { label: 'Total Materi', val: STUDY_ITEMS.length },
+                { label: 'Total Materi', val: studyItems.length },
                 { label: 'Sudah Encoded', val: encodedCount },
                 { label: 'Soal Dikerjakan', val: Object.keys(quizAnswers).length },
                 { label: 'Target Ujian', val: 'Juli 2027' },
@@ -1545,6 +1729,76 @@ export default function App() {
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset Data
               </button>
+            </div>
+
+            {/* KARTU AKUN SUPABASE (SYNC ANTAR PERANGKAT) */}
+            <div className={`p-5 rounded-xl border space-y-4 ${bgCard}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <User className="w-4 h-4 text-indigo-400" />
+                  <h3 className="text-sm font-bold">Sinkronisasi Cloud (Supabase Auth)</h3>
+                </div>
+                {user && (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 transition"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Keluar
+                  </button>
+                )}
+              </div>
+
+              {user ? (
+                <div className={`p-3 rounded-lg border text-xs ${bgSub}`}>
+                  Terhubung sebagai <span className="font-semibold text-indigo-400">{user.email}</span>. Progres SRS Anda akan disinkronkan ke tabel <code>user_item_progress</code>.
+                </div>
+              ) : (
+                <form onSubmit={handleAuthSubmit} className="space-y-3">
+                  <p className={`text-xs ${textMuted}`}>
+                    Masuk atau daftar agar progres belajar Anda tersimpan permanen di Supabase dan sinkron antara HP & laptop.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="email"
+                      required
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      placeholder="Email Anda"
+                      className={`px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="Password (min. 6 karakter)"
+                      className={`px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
+                    />
+                  </div>
+                  {authMsg && <p className="text-xs text-amber-400">{authMsg}</p>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition disabled:opacity-60"
+                    >
+                      {authLoading ? 'Memproses...' : authMode === 'login' ? 'Masuk' : 'Daftar Akun'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode((m) => (m === 'login' ? 'register' : 'login'));
+                        setAuthMsg('');
+                      }}
+                      className={`text-xs hover:text-indigo-400 transition ${textMuted}`}
+                    >
+                      {authMode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         )}
