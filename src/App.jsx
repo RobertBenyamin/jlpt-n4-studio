@@ -9,7 +9,6 @@ import {
   Circle,
   ChevronRight,
   ChevronLeft,
-  RotateCcw,
   Sun,
   Moon,
   ArrowRight,
@@ -710,6 +709,23 @@ export default function App() {
     }
   };
 
+  const unmarkEncoded = async (itemId) => {
+    const nextState = {
+      ...(progressMap[itemId] || {}),
+      encoded: false,
+    };
+    setProgressMap((prev) => ({ ...prev, [itemId]: nextState }));
+
+    if (user && isUuid(itemId)) {
+      await supabase.from('user_item_progress').upsert({
+        user_id: user.id,
+        item_id: itemId,
+        encoding_completed: false,
+        last_reviewed_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,item_id' });
+    }
+  };
+
   const rateSrs = async (itemId, quality) => {
     // quality: 1 (Lagi) | 2 (Sulit) | 3 (Lumayan) | 4 (Mudah)
     const nowMs = new Date().getTime();
@@ -1282,15 +1298,24 @@ export default function App() {
 
                         <button
                           type="button"
-                          onClick={() => markEncoded(activeItem.id)}
+                          onClick={() =>
+                            progressMap[activeItem.id]?.encoded
+                              ? unmarkEncoded(activeItem.id)
+                              : markEncoded(activeItem.id)
+                          }
+                          title={
+                            progressMap[activeItem.id]?.encoded
+                              ? 'Klik untuk membatalkan / mengeluarkan dari antrean review'
+                              : 'Masukkan ke antrean review'
+                          }
                           className={`w-full sm:w-auto px-4 py-2 rounded-lg text-xs font-semibold transition ${
                             progressMap[activeItem.id]?.encoded
-                              ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/40'
+                              ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/40 hover:bg-rose-500/15 hover:text-rose-400 hover:border-rose-500/40'
                               : 'bg-indigo-600 hover:bg-indigo-500 text-white'
                           }`}
                         >
                           {progressMap[activeItem.id]?.encoded
-                            ? 'Sudah Masuk Antrean Review ✓'
+                            ? 'Sudah Masuk Antrean Review ✓ (Klik untuk Undo)'
                             : 'Paham & Masuk Antrean Review'}
                         </button>
                       </div>
@@ -1690,118 +1715,189 @@ export default function App() {
         })()}
 
         {/* ================= TAB 4: DATABASE / PROGRES ================= */}
-        {activeTab === 'db' && (
-          <div className="space-y-4">
-            <div>
-              <h2 className="text-lg font-bold">Progres & Penyimpanan Lokal</h2>
-              <p className={`text-xs ${textMuted}`}>
-                Di pratinjau ini progres tersimpan di localStorage. Untuk sinkronisasi permanen antar perangkat, hubungkan ke tabel Supabase menggunakan file <code>schema.sql</code>.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {[
-                { label: 'Total Materi', val: studyItems.length },
-                { label: 'Sudah Encoded', val: encodedCount },
-                { label: 'Soal Dikerjakan', val: Object.keys(quizAnswers).length },
-                { label: 'Target Ujian', val: 'Juli 2027' },
-              ].map((stat, idx) => (
-                <div key={idx} className={`p-4 rounded-xl border space-y-1 ${bgCard}`}>
-                  <p className={`text-[11px] ${textMuted}`}>{stat.label}</p>
-                  <p className="text-xl font-bold text-indigo-400">{stat.val}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${bgCard}`}>
-              <div className="space-y-0.5">
-                <p className="text-sm font-semibold">Reset Progres Lokal</p>
-                <p className={`text-xs ${textMuted}`}>Menghapus seluruh status encoding dan riwayat kuis di browser ini.</p>
+        {activeTab === 'db' && (() => {
+          const encodedItems = studyItems.filter((item) => progressMap[item.id]?.encoded);
+          return (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-bold">Progres & Penyimpanan Lokal</h2>
+                <p className={`text-xs ${textMuted}`}>
+                  Di pratinjau ini progres tersimpan di localStorage. Untuk sinkronisasi permanen antar perangkat, hubungkan ke tabel Supabase menggunakan file <code>schema.sql</code>.
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setProgressMap({});
-                  setQuizAnswers({});
-                  localStorage.removeItem('jlpt_n4_progress_v1');
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Reset Data
-              </button>
-            </div>
 
-            {/* KARTU AKUN SUPABASE (SYNC ANTAR PERANGKAT) */}
-            <div className={`p-5 rounded-xl border space-y-4 ${bgCard}`}>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <User className="w-4 h-4 text-indigo-400" />
-                  <h3 className="text-sm font-bold">Sinkronisasi Cloud (Supabase Auth)</h3>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { label: 'Total Materi', val: studyItems.length },
+                  { label: 'Sudah Encoded', val: encodedCount },
+                  { label: 'Soal Dikerjakan', val: Object.keys(quizAnswers).length },
+                  { label: 'Target Ujian', val: 'Juli 2027' },
+                ].map((stat, idx) => (
+                  <div key={idx} className={`p-4 rounded-xl border space-y-1 ${bgCard}`}>
+                    <p className={`text-[11px] ${textMuted}`}>{stat.label}</p>
+                    <p className="text-xl font-bold text-indigo-400">{stat.val}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* DAFTAR ANTREAN REVIEW */}
+              <div className={`p-5 rounded-xl border space-y-3 ${bgCard}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold">Antrean Review ({encodedItems.length})</h3>
+                    <p className={`text-xs ${textMuted}`}>
+                      Daftar kanji, kata kerja, dan tata bahasa yang sudah Anda tandai paham.
+                    </p>
+                  </div>
                 </div>
-                {user && (
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 transition"
-                  >
-                    <LogOut className="w-3.5 h-3.5" /> Keluar
-                  </button>
+
+                {encodedItems.length === 0 ? (
+                  <p className={`text-xs p-3 rounded-lg border ${bgSub} ${textMuted}`}>
+                    Belum ada materi di antrean review. Buka tab <strong>Roadmap</strong> lalu klik &ldquo;Paham &amp; Masuk Antrean Review&rdquo;.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                    {encodedItems.map((item) => {
+                      const info = progressMap[item.id] || {};
+                      return (
+                        <div
+                          key={item.id}
+                          className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${bgSub}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-sm">{item.primary}</span>
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${bgCard} ${textMuted}`}>
+                                {item.level} • {item.type.toUpperCase()}
+                              </span>
+                            </div>
+                            <p className={`text-[11px] truncate ${textMuted}`}>
+                              {item.reading} — {item.meaning}
+                            </p>
+                            {info.interval ? (
+                              <p className="text-[10px] text-indigo-400 mt-0.5">
+                                Interval SRS: {info.interval} hari
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const idx = studyItems.findIndex((s) => s.id === item.id);
+                                if (idx >= 0) {
+                                  setRecallIdx(idx);
+                                  setRecallResult(null);
+                                  setUserInput('');
+                                  setActiveTab('recall');
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg bg-indigo-600/20 text-indigo-400 hover:bg-indigo-600 hover:text-white text-[11px] font-semibold transition"
+                            >
+                              Latih
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => unmarkEncoded(item.id)}
+                              title="Keluarkan dari antrean review"
+                              className="px-2 py-1 rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500/15 text-[11px] font-semibold transition"
+                            >
+                              Undo
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
-              {user ? (
-                <div className={`p-3 rounded-lg border text-xs ${bgSub}`}>
-                  Terhubung sebagai <span className="font-semibold text-indigo-400">{user.email}</span>. Progres SRS Anda akan disinkronkan ke tabel <code>user_item_progress</code>.
-                </div>
-              ) : (
-                <form onSubmit={handleAuthSubmit} className="space-y-3">
-                  <p className={`text-xs ${textMuted}`}>
-                    Masuk atau daftar agar progres belajar Anda tersimpan permanen di Supabase dan sinkron antara HP & laptop.
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <input
-                      type="email"
-                      required
-                      value={authEmail}
-                      onChange={(e) => setAuthEmail(e.target.value)}
-                      placeholder="Email Anda"
-                      className={`px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
-                    />
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      placeholder="Password (min. 6 karakter)"
-                      className={`px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'}`}
-                    />
-                  </div>
-                  {authMsg && <p className="text-xs text-amber-400">{authMsg}</p>}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition disabled:opacity-60"
-                    >
-                      {authLoading ? 'Memproses...' : authMode === 'login' ? 'Masuk' : 'Daftar Akun'}
-                    </button>
+              <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${bgCard}`}>
+                {user ? (
+                  <>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">{user.email}</p>
+                        <p className="text-[11px] text-emerald-400">Sinkronisasi Cloud Aktif</p>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setAuthMode((m) => (m === 'login' ? 'register' : 'login'));
-                        setAuthMsg('');
-                      }}
-                      className={`text-xs hover:text-indigo-400 transition ${textMuted}`}
+                      onClick={handleLogout}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition"
                     >
-                      {authMode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
+                      <LogOut className="w-3.5 h-3.5" />
+                      Keluar
                     </button>
-                  </div>
-                </form>
-              )}
+                  </>
+                ) : (
+                  <form onSubmit={handleAuthSubmit} className="w-full space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <h3 className="text-sm font-bold">
+                          {authMode === 'login' ? 'Masuk Akun Cloud' : 'Daftar Akun Baru'}
+                        </h3>
+                        <p className={`text-xs ${textMuted}`}>
+                          Simpan progres &amp; antrean review Anda secara permanen di Supabase.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode((m) => (m === 'login' ? 'register' : 'login'));
+                          setAuthMsg('');
+                        }}
+                        className={`text-xs hover:text-indigo-400 transition ${textMuted}`}
+                      >
+                        {authMode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="email"
+                        required
+                        value={authEmail}
+                        onChange={(e) => setAuthEmail(e.target.value)}
+                        placeholder="Email aktif"
+                        className={`px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${
+                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
+                        }`}
+                      />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        placeholder="Password (min. 6)"
+                        className={`px-3 py-2 rounded-lg border text-xs outline-none focus:border-indigo-500 ${
+                          darkMode ? 'bg-slate-950 border-slate-700' : 'bg-slate-50 border-slate-300'
+                        }`}
+                      />
+                      <button
+                        type="submit"
+                        disabled={authLoading}
+                        className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-semibold transition"
+                      >
+                        {authLoading
+                          ? 'Memproses...'
+                          : authMode === 'login'
+                          ? 'Masuk'
+                          : 'Daftar Akun'}
+                      </button>
+                    </div>
+                    {authMsg && <p className="text-xs text-amber-400">{authMsg}</p>}
+                  </form>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
+
+        {/* BOTTOM NAVIGATION (MOBILE-FIRST) */}
       </main>
 
       {/* BOTTOM NAVIGATION (MOBILE-FIRST) */}
